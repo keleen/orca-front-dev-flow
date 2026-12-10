@@ -1,0 +1,10 @@
+node_modules/
+.orca/
+test-results/
+.env
+.env.*
+*.pem
+*.key
+projects.json
+yunxiao-test-ci.json
+.DS_Store

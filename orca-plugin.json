@@ -1,0 +1,31 @@
+{
+  "manifestVersion": 2,
+  "id": "frontend-workflow",
+  "name": "前端交付工作流",
+  "version": "0.3.0",
+  "license": "MIT",
+  "description": "从需求资料建立工作流，协调全局 Bot、测试部署与交付审核。",
+  "engines": { "orca": ">=1.4.300" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "events": [{ "on": "workspace.changed" }],
+    "panels": [
+      {
+        "id": "frontend-workflow",
+        "title": "前端交付工作流",
+        "icon": "layers",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "storage:own" },
+    { "kind": "terminal:send" },
+    { "kind": "notifications:show" }
+  ]
+}

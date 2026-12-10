@@ -1,0 +1,19 @@
+{
+  "source": "https://work.example.test/issues/REQ-123",
+  "project": "sample",
+  "id": "REQ-123",
+  "title": "优化搜索空态",
+  "scope": "web",
+  "ui": "no",
+  "api": "no",
+  "analytics": "no",
+  "materials": [
+    {
+      "key": "prd",
+      "state": "saved",
+      "url": "https://work.example.test/docs/REQ-123",
+      "version": "revision-1",
+      "file": "prd.md"
+    }
+  ]
+}

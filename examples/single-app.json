@@ -1,0 +1,6 @@
+{
+  "mode": "delivery",
+  "archive": "docs/requirements",
+  "targets": [{ "id": "web", "label": "Web", "paths": ["src", "tests"] }],
+  "verification": "依照本项目规则运行受影响的单元测试、构建与浏览器回归。"
+}

@@ -1,0 +1,18 @@
+{
+  "projects": [
+    {
+      "key": "sample",
+      "repoId": "00000000-0000-4000-8000-000000000000",
+      "baseBranch": "refs/remotes/origin/main",
+      "sources": ["https://work.example.test/"],
+      "testUrl": "https://staging.example.test/",
+      "analyticsProject": "sample-test",
+      "ci": {
+        "command": "/absolute/path/to/node",
+        "args": ["/absolute/path/to/your-test-ci-adapter.mjs"],
+        "environment": "staging",
+        "versions": { "web": "https://staging.example.test/version" }
+      }
+    }
+  ]
+}
