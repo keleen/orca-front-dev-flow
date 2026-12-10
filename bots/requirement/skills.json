@@ -1,0 +1,34 @@
+{
+  "role": "requirement",
+  "stages": {
+    "clarify": [
+      {
+        "requiredSkills": [
+          "requirement-spec"
+        ],
+        "requiredTools": [
+          "git"
+        ]
+      },
+      {
+        "requiredSkills": [],
+        "requiredTools": [
+          "prd-read"
+        ],
+        "when": {
+          "prdKind": "url"
+        }
+      }
+    ],
+    "spec": [
+      {
+        "requiredSkills": [
+          "requirement-spec"
+        ],
+        "requiredTools": [
+          "git"
+        ]
+      }
+    ]
+  }
+}

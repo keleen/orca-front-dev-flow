@@ -1,0 +1,121 @@
+{
+  "role": "design",
+  "stages": {
+    "design": [
+      {
+        "requiredSkills": [
+          "frontend-design-workflow"
+        ],
+        "requiredTools": [
+          "git"
+        ]
+      },
+      {
+        "requiredSkills": [
+          "figma-implement-design"
+        ],
+        "requiredTools": [
+          "figma-read"
+        ],
+        "when": {
+          "designSource": "figma"
+        }
+      },
+      {
+        "requiredSkills": [],
+        "requiredTools": [
+          "design-export"
+        ],
+        "when": {
+          "designSource": "export"
+        }
+      }
+    ],
+    "ui-build": [
+      {
+        "requiredSkills": [
+          "frontend-design-workflow"
+        ],
+        "requiredTools": [
+          "repository-checks"
+        ]
+      },
+      {
+        "requiredSkills": [
+          "figma-implement-design",
+          "token-map"
+        ],
+        "requiredTools": [
+          "figma-read"
+        ],
+        "when": {
+          "designSource": "figma"
+        }
+      },
+      {
+        "requiredSkills": [
+          "token-map"
+        ],
+        "requiredTools": [
+          "design-export"
+        ],
+        "when": {
+          "designSource": "export"
+        }
+      },
+      {
+        "requiredSkills": [
+          "storybook-figma-validation"
+        ],
+        "requiredTools": [
+          "storybook"
+        ],
+        "when": {
+          "storybook": true
+        }
+      }
+    ],
+    "visual": [
+      {
+        "requiredSkills": [
+          "frontend-design-workflow"
+        ],
+        "requiredTools": [
+          "browser-test"
+        ]
+      },
+      {
+        "requiredSkills": [
+          "critique-theater"
+        ],
+        "requiredTools": [],
+        "when": {
+          "designSource": [
+            "figma",
+            "export"
+          ]
+        }
+      },
+      {
+        "requiredSkills": [
+          "playwright"
+        ],
+        "requiredTools": [],
+        "when": {
+          "browser": "playwright"
+        }
+      },
+      {
+        "requiredSkills": [
+          "storybook-figma-validation"
+        ],
+        "requiredTools": [
+          "storybook"
+        ],
+        "when": {
+          "storybook": true
+        }
+      }
+    ]
+  }
+}

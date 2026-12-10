@@ -1,0 +1,94 @@
+{
+  "role": "qa",
+  "stages": {
+    "cases": [
+      {
+        "requiredSkills": [
+          "frontend-qa"
+        ],
+        "requiredTools": [
+          "git"
+        ]
+      }
+    ],
+    "scripts": [
+      {
+        "requiredSkills": [
+          "frontend-qa"
+        ],
+        "requiredTools": [
+          "repository-checks"
+        ]
+      },
+      {
+        "requiredSkills": [
+          "playwright"
+        ],
+        "requiredTools": [],
+        "when": {
+          "browser": "playwright"
+        }
+      }
+    ],
+    "e2e": [
+      {
+        "requiredSkills": [
+          "frontend-qa"
+        ],
+        "requiredTools": [
+          "browser-test"
+        ]
+      },
+      {
+        "requiredSkills": [
+          "playwright"
+        ],
+        "requiredTools": [],
+        "when": {
+          "browser": "playwright"
+        }
+      },
+      {
+        "requiredSkills": [],
+        "requiredTools": [
+          "analytics-capture"
+        ],
+        "when": {
+          "analytics": "yes"
+        }
+      },
+      {
+        "requiredSkills": [
+          "analytics-cdp-dual-capture"
+        ],
+        "requiredTools": [
+          "python3"
+        ],
+        "when": {
+          "capture": "cdp",
+          "analytics": "yes",
+          "analyticsMode": "parity"
+        }
+      }
+    ],
+    "regression": [
+      {
+        "requiredSkills": [
+          "frontend-qa"
+        ],
+        "requiredTools": [
+          "browser-test"
+        ]
+      },
+      {
+        "requiredSkills": [
+          "playwright"
+        ],
+        "requiredTools": [],
+        "when": {
+          "browser": "playwright"
+        }
+      }
+    ]
+  }
+}

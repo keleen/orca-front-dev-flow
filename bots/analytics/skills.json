@@ -1,0 +1,98 @@
+{
+  "role": "analytics",
+  "stages": {
+    "tracking": [
+      {
+        "requiredSkills": [
+          "tracking-acceptance"
+        ],
+        "requiredTools": [
+          "git"
+        ]
+      },
+      {
+        "requiredSkills": [
+          "sensor-cli"
+        ],
+        "requiredTools": [
+          "python3",
+          "sensors-test-query"
+        ],
+        "when": {
+          "metadata": true,
+          "adapter": [
+            "sensors",
+            "sensors-guanlu"
+          ]
+        }
+      },
+      {
+        "requiredSkills": [
+          "snowplow-db"
+        ],
+        "requiredTools": [
+          "python3",
+          "guanlu-test-query"
+        ],
+        "when": {
+          "metadata": true,
+          "adapter": [
+            "guanlu",
+            "sensors-guanlu"
+          ]
+        }
+      },
+      {
+        "requiredSkills": [],
+        "requiredTools": [
+          "analytics-metadata"
+        ],
+        "when": {
+          "metadata": true,
+          "adapter": "project"
+        }
+      }
+    ],
+    "analytics": [
+      {
+        "requiredSkills": [
+          "tracking-acceptance"
+        ],
+        "requiredTools": []
+      },
+      {
+        "requiredSkills": [
+          "sensor-cli"
+        ],
+        "requiredTools": [
+          "python3",
+          "sensors-test-query"
+        ],
+        "when": {
+          "adapter": "sensors"
+        }
+      },
+      {
+        "requiredSkills": [
+          "snowplow-db"
+        ],
+        "requiredTools": [
+          "python3",
+          "guanlu-test-query"
+        ],
+        "when": {
+          "adapter": "guanlu"
+        }
+      },
+      {
+        "requiredSkills": [],
+        "requiredTools": [
+          "analytics-primary-query"
+        ],
+        "when": {
+          "adapter": "project"
+        }
+      }
+    ]
+  }
+}

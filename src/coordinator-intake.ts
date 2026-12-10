@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { copyFile, lstat, mkdir, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 
+import { validateAnalyticsConfig, type AnalyticsConfig } from './analytics-config';
 import { scopes, targetPattern, type Profile } from './config';
 import { inside, readJson, requirementDir, validateInputs, writeJson } from './files';
 import { emptyInputs, type Applicability, type Inputs, type Scope } from './model';
@@ -17,6 +18,7 @@ export type Project = {
   testUrl?: string;
   analyticsProject?: string;
   analyticsSecondaryProject?: string;
+  analyticsEvidence?: AnalyticsConfig;
   ci?: {
     command: string;
     args: string[];
@@ -117,6 +119,10 @@ export async function configuredProjects(root: string): Promise<Project[]> {
       (!project.analyticsProject || project.analyticsSecondaryProject === project.analyticsProject)
     )
       throw new Error('双路埋点须配置两个不同的数据源');
+    if (project.analyticsEvidence) {
+      if (!project.analyticsProject) throw new Error('埋点验收须配置测试数据源别名');
+      validateAnalyticsConfig(project.analyticsEvidence, Boolean(project.analyticsSecondaryProject));
+    }
     if (project.ci) {
       const ci = project.ci;
       if (

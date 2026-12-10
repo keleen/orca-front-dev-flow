@@ -2,6 +2,7 @@ import type { Profile } from './config';
 import type { Draft } from './coordinator-intake';
 import type { Plan } from './plan';
 import type { Binding, Bot, Inputs, StageId, StageView, Workflow } from './model';
+import type { DependencyView } from './readiness';
 
 export type View = {
   workspace: { id: string; displayName: string; branch: string } | null;
@@ -10,6 +11,7 @@ export type View = {
   workflow: Workflow | null;
   stages: StageView[];
   bindings: Binding;
+  dependencies?: Partial<Record<StageId, DependencyView>>;
   message?: string;
 };
 
@@ -30,6 +32,8 @@ declare module 'orca' {
     'workflow.create': { input: { workspaceId: string; inputs: Inputs }; output: View };
     'workflow.update': { input: Target & { inputs: Inputs }; output: View };
     'workflow.run': { input: Target & { stage?: StageId }; output: View };
+    'workflow.skills.prepare': { input: Target & { stage: StageId }; output: View };
+    'workflow.skills.upgrade': { input: Target; output: View };
     'workflow.confirm': {
       input: Target & Review & { gate: StageId | 'spec-review' | 'signoff' };
       output: View;

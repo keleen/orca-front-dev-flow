@@ -1,0 +1,39 @@
+{
+  "role": "analytics-parity",
+  "stages": {
+    "analytics": [
+      {
+        "requiredSkills": [
+          "tracking-acceptance"
+        ],
+        "requiredTools": []
+      },
+      {
+        "requiredSkills": [
+          "sensor-cli",
+          "snowplow-db",
+          "validating-analytics-end-to-end-parity"
+        ],
+        "requiredTools": [
+          "python3",
+          "sensors-test-query",
+          "guanlu-test-query"
+        ],
+        "when": {
+          "analyticsMode": "parity",
+          "adapter": "sensors-guanlu"
+        }
+      },
+      {
+        "requiredSkills": [],
+        "requiredTools": [
+          "analytics-primary-query",
+          "analytics-secondary-query"
+        ],
+        "when": {
+          "adapter": "project"
+        }
+      }
+    ]
+  }
+}

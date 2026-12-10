@@ -4,14 +4,36 @@
       "key": "sample",
       "repoId": "00000000-0000-4000-8000-000000000000",
       "baseBranch": "refs/remotes/origin/main",
-      "sources": ["https://work.example.test/"],
+      "sources": [
+        "https://work.example.test/"
+      ],
       "testUrl": "https://staging.example.test/",
       "analyticsProject": "sample-test",
       "ci": {
         "command": "/absolute/path/to/node",
-        "args": ["/absolute/path/to/your-test-ci-adapter.mjs"],
+        "args": [
+          "/absolute/path/to/your-test-ci-adapter.mjs"
+        ],
         "environment": "staging",
-        "versions": { "web": "https://staging.example.test/version" }
+        "versions": {
+          "web": "https://staging.example.test/version"
+        }
+      },
+      "analyticsEvidence": {
+        "adapter": "sensors",
+        "key": "sensors_event_id",
+        "slaSeconds": 120,
+        "metadata": true,
+        "primary": {
+          "dataset": "sample_test",
+          "timeField": "time",
+          "timeUnit": "datetime",
+          "timezone": "Asia/Shanghai",
+          "filter": {
+            "site": "sample",
+            "environment": "staging"
+          }
+        }
       }
     }
   ]

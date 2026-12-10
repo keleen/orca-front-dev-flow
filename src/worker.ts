@@ -69,6 +69,10 @@ import {
 } from './coordinator-intake';
 import { defaultPlan, validatePlan } from './plan';
 import {
+  capabilityBrief, currentStandards, dependencyState, validateStageSkills,
+  type Dependencies, type DependencyView, type Probe, type Standards,
+} from './readiness';
+import {
   assertReleaseScope,
   codeState,
   head,
@@ -91,6 +95,7 @@ function localMaterials(inputs: Inputs): Record<string, string> {
 const dispatchEntry = fileURLToPath(new URL('../scripts/dispatch.mjs', import.meta.url));
 const exec = promisify(execFile);
 const bindingKey = 'fixed-bots-v1';
+const bindingRevisionKey = 'bot-binding-revisions-v1';
 const bundle = '/Applications/Orca.app/Contents/Resources/bin/orca';
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const sendWindowMs = 150_000;
@@ -106,6 +111,11 @@ type Workspace = {
   profile: Profile;
 };
 type Selection = { workspace: Workspace; record: Workflow; all: Workflow[] };
+
+function scopeConfiguration(profile: Profile | undefined) {
+  if (!profile) return undefined;
+  return { ...profile, dependencies: undefined };
+}
 
 function cliPath(): string {
   const configured = process.env.ORCA_CLI_COMMAND;
@@ -131,6 +141,33 @@ async function bots(): Promise<Bot[]> {
       : [],
   );
 }
+
+async function visibleMcp(botId: string) {
+  const { stdout } = await exec(cliPath(), ['bot', 'tools', '--bot', botId, '--environment', 'local', '--json'], {
+    timeout: 12_000, maxBuffer: 2 * 1024 * 1024,
+  });
+  const response = JSON.parse(stdout);
+  const { own, inherited, problems, hostMcpWorkspaceKey } = response.result ?? {};
+  if (!response.ok || !Array.isArray(own) || !Array.isArray(inherited))
+    throw new Error('无法读取 Orca Bot 可见工具');
+  const rows = [...own, ...inherited];
+  const servers = rows.flatMap((row) => typeof row?.name === 'string' &&
+    row.enabled !== false && !row.error && !['disabled', 'failed', 'needs_auth'].includes(row.status)
+    ? [row.name] : []).sort();
+  const inaccessible = Array.isArray(problems) ? problems.flatMap((problem) =>
+    typeof problem?.name === 'string' ? [problem.name] : []) : [];
+  return {
+    servers: servers.filter((name) => !inaccessible.includes(name)),
+    fingerprint: createHash('sha256').update(JSON.stringify([own, inherited, problems, hostMcpWorkspaceKey])).digest('hex'),
+  };
+}
+
+type SelectedStage = {
+  stage: StageId;
+  botId: string;
+  dependencies?: Dependencies;
+  locks?: Standards['locks'];
+};
 
 function confirmation(by: string, note: string): Confirmation {
   if (
@@ -183,7 +220,7 @@ async function collect(root: string, record: Workflow): Promise<string[]> {
       ) {
         run.delivery = receipt;
         if (receipt.state === 'sent' && receipt.chatId && uuid.test(receipt.chatId)) {
-          (record.chats ??= {})[workflowStage(record, id).role] = {
+          (record.chats ??= {})[run.dependencies?.role ?? workflowStage(record, id).role] = {
             botId: run.botId,
             chatId: receipt.chatId,
           };
@@ -211,6 +248,9 @@ async function collect(root: string, record: Workflow): Promise<string[]> {
           invalidateDownstream(record, id);
         }
         run.outcome = verified.outcome;
+        if (run.dependencies && verified.outcome.capabilityBlocked) {
+          record.capabilityRecheck = [...new Set([...(record.capabilityRecheck ?? []), id])];
+        }
         if (run.stage === 'integrate') {
           if (record.coordination && verified.outcome.status === 'passed') {
             record.coordination.revision = await codeState(
@@ -312,7 +352,7 @@ async function launch(
   orca: OrcaWorkerApi,
   workspace: Workspace,
   record: Workflow,
-  selected: { stage: StageId; botId: string }[],
+  selected: SelectedStage[],
 ): Promise<void> {
   if (!existsSync(dispatchEntry)) throw new Error('插件缺少本地派单程序');
   const batch = randomUUID();
@@ -326,27 +366,35 @@ async function launch(
     .digest('hex')
     .slice(0, 10);
 
-  for (const { stage, botId } of selected) {
+  for (const { stage, botId, dependencies, locks } of selected) {
     const run: Run = { id: randomUUID(), stage, botId, batch, startedAt: new Date().toISOString() };
+    if (dependencies) run.dependencies = dependencies;
+    if (record.standards && locks) Object.assign(record.standards.locks, locks);
     const directory = attemptDir(record.inputs, run);
-    const chat = record.chats?.[workflowStage(record, stage).role];
+    const chat = record.chats?.[dependencies?.role ?? workflowStage(record, stage).role];
     const safe = await inside(workspace.root, directory);
     await mkdir(safe, { recursive: true });
-    await writeFile(resolve(safe, 'brief.md'), buildBrief(workspace.root, record, run), {
-      flag: 'wx',
-      mode: 0o600,
-    });
+    const brief = buildBrief(workspace.root, record, run);
+    await writeFile(resolve(safe, 'brief.md'), brief, { flag: 'wx', mode: 0o600 });
     jobs.push({
       runId: run.id,
       botId,
       subject: '前端工作流 ' + record.inputs.id + ' · ' + tag,
       directory,
+      ...(dependencies ? {
+        skillManifest: dependencies.manifest,
+        skills: dependencies.skills,
+        briefDigest: createHash('sha256').update(brief).digest('hex'),
+      } : {}),
       ...(chat?.botId === botId && uuid.test(chat.chatId) ? { chatId: chat.chatId } : {}),
     });
     attempts.push(run);
   }
   await writeJson(resolve(queue, 'jobs.json'), { root: workspace.root, runs: jobs });
   for (const run of attempts) record.runs[run.stage] = run;
+  if (record.capabilityRecheck) {
+    record.capabilityRecheck = record.capabilityRecheck.filter((stage) => !attempts.some((run) => run.stage === stage));
+  }
   if (record.stale) {
     record.stale = record.stale.filter((id) => !attempts.some(({ stage }) => id === stage));
   }
@@ -429,6 +477,8 @@ export function registerWorkflow(
     directory?: () => Promise<string>;
     deploy?: typeof testDeployment;
     versions?: typeof runningVersions;
+    mcp?: typeof visibleMcp;
+    createStandards?: (root: string, analytics?: Project['analyticsEvidence']) => Promise<Standards | undefined>;
     findManaged?: (
       project: Project,
       draft: Draft,
@@ -439,6 +489,7 @@ export function registerWorkflow(
   const directory = runtime.directory ?? privateRoot;
   const ensureDeployment = runtime.deploy ?? testDeployment;
   const readVersions = runtime.versions ?? runningVersions;
+  const createStandards = runtime.createStandards ?? currentStandards;
   let pending = Promise.resolve<unknown>(undefined);
 
   function serial<T>(operation: () => Promise<T>): Promise<T> {
@@ -473,6 +524,45 @@ export function registerWorkflow(
     return value && typeof value === 'object' && !Array.isArray(value) ? (value as Binding) : {};
   }
 
+  async function bindingRevisions(): Promise<Partial<Record<keyof Binding, string>>> {
+    const value = await orca.storage.get(bindingRevisionKey);
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? value as Partial<Record<keyof Binding, string>> : {};
+  }
+
+  function stageBot(record: Workflow, stage: StageId, roster: Bot[], mapping: Binding) {
+    const node = record.coordination?.plan.nodes.find(({ id }) => id === stage);
+    const role = !record.coordination && stage === 'analytics' && record.inputs.analyticsMode === 'parity'
+      ? 'analytics-parity' : workflowStage(record, stage).role;
+    return roster.find((entry) => entry.id === (node?.botId ?? mapping[role]) && !entry.paused);
+  }
+
+  async function checkDependencies(
+    workspace: Workspace, record: Workflow, stage: StageId, bot: Bot | undefined, install = false,
+  ): ReturnType<typeof dependencyState> {
+    try {
+      const role = !record.coordination && stage === 'analytics' && record.inputs.analyticsMode === 'parity'
+        ? 'analytics-parity' : workflowStage(record, stage).role;
+      if (record.standards?.analytics && ['tracking', 'e2e', 'analytics'].includes(stage)) {
+        const project = await projectFor(workspace);
+        if (JSON.stringify(project?.analyticsEvidence) !== JSON.stringify(record.standards.analytics) ||
+            project?.analyticsProject !== record.inputs.analyticsProject ||
+            (project?.analyticsSecondaryProject ?? '') !== (record.inputs.analyticsSecondaryProject ?? '')) {
+          return { view: { state: 'missing', skills: [], tools: [], reason: '本机测试数据源配置已变化，请应用当前 Skill 与项目配置' } };
+        }
+      }
+      return await dependencyState({
+        state: await directory(), workspace: workspace.root, workspaceId: workspace.id,
+        record, stage, bot, bindingRevision: (await bindingRevisions())[role],
+        mcp: runtime.mcp ?? visibleMcp, install,
+      });
+    } catch (error) {
+      return { view: { state: 'missing', skills: [], tools: [], reason: explain(error) } } satisfies {
+        view: DependencyView;
+      };
+    }
+  }
+
   async function records(workspace: Workspace) {
     const all = await listWorkflows(workspace.root, workspace.profile);
     const warnings = new Map<string, string[]>();
@@ -502,12 +592,35 @@ export function registerWorkflow(
     const { all, warnings } = await records(workspace);
     const selected =
       (id ? all.find(({ inputs }) => inputs.id === id) : undefined) ?? all[0] ?? null;
+    const entries = selected ? workflowIds(selected).map((stage) => stageView(selected, stage)) : [];
+    let dependencies: View['dependencies'];
+    if (selected?.standards) {
+      const ready = entries.filter(({ id, state, run }) =>
+        id !== 'deploy' && ['ready', 'blocked', 'failed'].includes(state) && (!run || !selected.coordination),
+      );
+      if (ready.length) {
+        const roster = await listBots().catch(() => []);
+        dependencies = Object.fromEntries(await Promise.all(ready.map(async ({ id }) => [
+          id,
+          (await checkDependencies(workspace, selected, id, stageBot(selected, id, roster, mapping))).view,
+        ])));
+      }
+    }
     return {
       workspace: { id: workspace.id, displayName: workspace.displayName, branch: workspace.branch },
       profile: workspace.profile,
       requirements: all.map(({ inputs: { id, title, scope } }) => ({ id, title, scope })),
       workflow: selected,
-      stages: selected ? workflowIds(selected).map((stage) => stageView(selected, stage)) : [],
+      stages: entries.map((entry) => {
+        const readiness = dependencies?.[entry.id];
+        if (entry.state !== 'ready' || !readiness || readiness.state === 'ready') return entry;
+        return {
+          ...entry,
+          state: readiness.state === 'probing' ? 'waiting' as const : 'blocked' as const,
+          reason: readiness.reason ?? '等待本阶段依赖就绪',
+        };
+      }),
+      ...(dependencies ? { dependencies } : {}),
       bindings: mapping,
       ...(selected && warnings.has(selected.inputs.id)
         ? { message: warnings.get(selected.inputs.id)?.join('\n') }
@@ -574,7 +687,7 @@ export function registerWorkflow(
     if (root !== (await localRoot(draft.root ?? item.path)))
       throw new Error('需求工作区位置已变化');
     const profile = await readProfile(root);
-    if (JSON.stringify(profile) !== JSON.stringify(draft.inputs.profile))
+    if (JSON.stringify(scopeConfiguration(profile)) !== JSON.stringify(scopeConfiguration(draft.inputs.profile)))
       throw new Error('目标工作区配置与建档时不一致，请核对归档、目标和写入范围');
     return {
       id: item.id,
@@ -626,7 +739,7 @@ export function registerWorkflow(
       owned.id !== workspace.id ||
       owned.root !== workspace.root ||
       draft.inputs.scope !== record.inputs.scope ||
-      JSON.stringify(draft.inputs.profile) !== JSON.stringify(record.inputs.profile)
+      JSON.stringify(scopeConfiguration(draft.inputs.profile)) !== JSON.stringify(scopeConfiguration(record.inputs.profile))
     )
       throw new Error('工作流未登记在此工作区，无法调度或审批');
     return draft;
@@ -655,6 +768,7 @@ export function registerWorkflow(
           state.baseCommit,
           state.materials,
           record.prdDigest,
+          ...(record.standards ? [record.standards.manifest, record.standards.analytics ?? null] : []),
         ]),
       )
       .digest('hex');
@@ -687,6 +801,7 @@ export function registerWorkflow(
     if (draft.local) throw new Error('本机面板需求不重复创建工作区');
     const project = await verifyProject(root, draft);
     if (!draft.started && candidate) draft.plan = validatePlan(candidate, draft.inputs);
+    await validateStageSkills(root, draft.plan);
     let found = await findManaged(project, draft);
     if (!found) {
       if (draft.started || (draft.creating && !draft.createRequestId)) {
@@ -743,7 +858,8 @@ export function registerWorkflow(
     draft.root = found.path;
     const workspace = await workspaceFor(draft);
     draft.workspaceId = workspace.id;
-    const record = await createWorkflow(workspace.root, draft.inputs);
+    const standards = await createStandards(root, project.analyticsEvidence);
+    const record = await createWorkflow(workspace.root, draft.inputs, standards);
     if (!record.coordination) {
       if (Object.keys(record.runs).length) throw new Error('发现已有手动流程，请先审核迁移');
       record.coordination = {
@@ -1176,23 +1292,33 @@ export function registerWorkflow(
     const ready = warnings.length
       ? []
       : entries.filter(({ id, state }) => id !== 'deploy' && state === 'ready');
-    const selected: { stage: StageId; botId: string }[] = [];
+    const selected: SelectedStage[] = [];
     const missing = [];
     for (const entry of ready) {
       const node = nodes.find(({ id }) => id === entry.id)!;
       const name = roles[node.role];
-      const botId = node.botId ?? mapping[node.role];
-      if (!roster.some(({ id, paused }) => id === botId && !paused)) {
+      const bot = stageBot(record, node.id, roster, mapping);
+      if (!bot) {
         missing.push(node.label + ' 需要可用的 ' + name);
         continue;
       }
+      const botId = bot.id;
       if (!canRunNode(record, node.id, active)) continue;
       if (
         selected.some((job) => job.botId === botId) ||
         nodes.some((other) => active.includes(other.id) && record.runs[other.id]?.botId === botId)
       )
         continue;
-      selected.push({ stage: node.id, botId: botId! });
+      if (record.standards) {
+        const dependencies = await checkDependencies(workspace, record, node.id, bot, true);
+        if (dependencies.view.state !== 'ready' || !dependencies.snapshot) {
+          missing.push(node.label + ' · ' + name + ' · ' + dependencies.view.reason);
+          continue;
+        }
+        selected.push({ stage: node.id, botId, dependencies: dependencies.snapshot, locks: dependencies.pendingLocks });
+      } else {
+        selected.push({ stage: node.id, botId });
+      }
       active.push(node.id);
     }
     if (selected.length) await launch(orca, workspace, record, selected);
@@ -1385,6 +1511,7 @@ export function registerWorkflow(
       await checkedDraft(workspace, record);
       if (record.review) throw new Error('方案已审批，调整前需重开 Spec 联合审核');
       const proposed = validatePlan(input.plan, record.inputs);
+      await validateStageSkills(await directory(), proposed, record.standards);
       const changed = state.plan.nodes.filter(
         (old) =>
           JSON.stringify(old) !== JSON.stringify(proposed.nodes.find(({ id }) => id === old.id)),
@@ -1422,6 +1549,12 @@ export function registerWorkflow(
         next[role] = id;
         used.add(id);
       }
+      const prior = await bindings();
+      const revisions = await bindingRevisions();
+      for (const role of roleIds) {
+        if (next[role] !== prior[role]) revisions[role] = randomUUID();
+      }
+      await orca.storage.set(bindingRevisionKey, revisions);
       await orca.storage.set(bindingKey, next);
       return next;
     }),
@@ -1436,13 +1569,15 @@ export function registerWorkflow(
       if (old) return view(old.inputs.id);
       if (workspace.profile.mode === 'clarify') {
         applyProjectSettings(inputs);
-        const record = await createWorkflow(workspace.root, inputs);
+        const record = await createWorkflow(workspace.root, inputs, await createStandards(await directory()));
         return view(record.inputs.id);
       }
       const baseCommit = await head(workspace.root);
       const project = await projectFor(workspace);
       applyProjectSettings(inputs, project);
-      const record = await createWorkflow(workspace.root, inputs);
+      const record = await createWorkflow(
+        workspace.root, inputs, await createStandards(await directory(), project?.analyticsEvidence),
+      );
       const projectKey =
         'local-' + createHash('sha256').update(workspace.id).digest('hex').slice(0, 24);
       const source = '面板录入';
@@ -1548,7 +1683,7 @@ export function registerWorkflow(
         id: LegacyStageId;
         testUrl: string;
       }[];
-      const selected: { stage: StageId; botId: string }[] = [];
+      const selected: SelectedStage[] = [];
       const reasons: string[] = [];
       for (const id of input.stage ? [input.stage as LegacyStageId] : stageIds) {
         if (!workflowIds(record).includes(id)) continue;
@@ -1560,8 +1695,7 @@ export function registerWorkflow(
           )
         )
           continue;
-        const role = stages[id].role;
-        const bot = roster.find((entry) => entry.id === mapping[role] && !entry.paused);
+        const bot = stageBot(record, id, roster, mapping);
         if (!bot) {
           reasons.push(stages[id].label + ' 缺少已绑定且可用的 Bot');
           continue;
@@ -1570,11 +1704,141 @@ export function registerWorkflow(
           reasons.push(stages[id].label + ' 等待执行槽位或共享测试环境');
           continue;
         }
-        selected.push({ stage: id, botId: bot.id });
+        if (record.standards) {
+          const dependencies = await checkDependencies(workspace, record, id, bot, true);
+          if (dependencies.view.state !== 'ready' || !dependencies.snapshot) {
+            reasons.push(stages[id].label + ' · ' + dependencies.view.reason);
+            continue;
+          }
+          selected.push({ stage: id, botId: bot.id, dependencies: dependencies.snapshot, locks: dependencies.pendingLocks });
+        } else {
+          selected.push({ stage: id, botId: bot.id });
+        }
         active.push({ id, testUrl: record.inputs.testUrl });
       }
       if (!selected.length) throw new Error(reasons.join('；') || '当前没有可启动的阶段');
       await launch(orca, workspace, record, selected);
+      return view(record.inputs.id);
+    }),
+  );
+  orca.panels.handle('workflow.skills.prepare', (input) =>
+    serial(async () => {
+      const { workspace, record, all } = await select(input);
+      if (!record.standards || input.stage === 'deploy' || !workflowIds(record).includes(input.stage))
+        throw new Error('该阶段不使用 Skill 就绪检查');
+      if (record.coordination) await checkedDraft(workspace, record);
+      const entry = stageView(record, input.stage);
+      if (entry.state !== 'ready' && (record.coordination || !['failed', 'blocked'].includes(entry.state)))
+        throw new Error('请先满足本阶段的业务前置条件');
+      const bot = stageBot(record, input.stage, await listBots(), await bindings());
+      const prepared = await checkDependencies(workspace, record, input.stage, bot, true);
+      if (!bot || !prepared.snapshot) throw new Error(prepared.view.reason ?? 'Bot 未就绪');
+      if (prepared.view.state !== 'needs-probe') return view(record.inputs.id);
+      if (all.some((item) => workflowIds(item).some((stage) =>
+        item.runs[stage]?.botId === bot.id && activeStates.includes(stageView(item, stage).state),
+      ))) throw new Error('请等待该 Bot 当前运行结束');
+      if (record.coordination && prepared.snapshot.tools.includes('browser-test')) {
+        await observeVersions(workspace, record, true);
+        if (record.inputs.testVersion !== prepared.snapshot.deployment)
+          throw new Error('部署版本已变化，请刷新后重新检查');
+        if (!(await environmentSlot(workspace, record))) throw new Error('共享测试环境正在使用');
+      }
+
+      const id = randomUUID();
+      const batch = randomUUID();
+      const queue = queueDir(batch);
+      const probe: Probe = { id, directory: queue + '/probe', at: Date.now() };
+      const root = await directory();
+      const probes = await inside(root, 'skill-probes');
+      await mkdir(probes, { recursive: true, mode: 0o700 });
+      const folder = await inside(workspace.root, probe.directory);
+      await mkdir(folder, { recursive: true, mode: 0o700 });
+      const brief = capabilityBrief(record, prepared.snapshot, bot.id, probe);
+      await writeFile(resolve(folder, 'brief.md'), brief, { flag: 'wx', mode: 0o600 });
+      await writeJson(await inside(workspace.root, queue + '/jobs.json'), {
+        root: workspace.root,
+        runs: [{
+          directory: probe.directory, runId: id, botId: bot.id, subject: '前端工作流能力验证 · ' + id,
+          skillManifest: prepared.snapshot.manifest,
+          skills: prepared.snapshot.skills,
+          briefDigest: createHash('sha256').update(brief).digest('hex'),
+        }],
+      });
+      if (prepared.pendingLocks) Object.assign(record.standards.locks, prepared.pendingLocks);
+      await persist(workspace.root, record);
+      await writeJson(await inside(root, 'skill-probes/' + prepared.snapshot.readinessKey + '.json'), probe);
+      try {
+        await orca.host.call('terminal.create', {
+          workspaceId: workspace.id,
+          title: 'Bot 能力检查 ' + input.stage,
+          command: 'exec node ' + shellArgument(dispatchEntry) + ' ' + shellArgument(batch),
+        });
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        if (code && ['capability_denied', 'not_permitted', 'invalid_params', 'unknown_method'].includes(code)) {
+          await writeJson(resolve(folder, 'delivery.json'), { state: 'rejected' });
+        }
+        throw error;
+      }
+      return view(record.inputs.id);
+    }),
+  );
+  orca.panels.handle('workflow.skills.upgrade', (input) =>
+    serial(async () => {
+      const { workspace, record } = await select(input);
+      if (hasActive(record)) throw new Error('请等本需求当前运行结束');
+      if (record.coordination) await checkedDraft(workspace, record);
+      const root = await directory();
+      const project = record.inputs.profile?.mode === 'delivery' ? await projectFor(workspace) : undefined;
+      const next = await currentStandards(root, project?.analyticsEvidence);
+      const previous = record.standards;
+      const before = record.inputs;
+      const updatedProfile = before.profile && { ...before.profile, dependencies: workspace.profile.dependencies };
+      const updated = { ...before, profile: updatedProfile };
+      if (project || record.coordination) applyProjectSettings(updated, project);
+      const profileChanged = JSON.stringify(updatedProfile) !== JSON.stringify(before.profile);
+      const sourcesChanged = JSON.stringify(next.analytics) !== JSON.stringify(previous?.analytics) ||
+        before.analyticsProject !== updated.analyticsProject ||
+        before.analyticsSecondaryProject !== updated.analyticsSecondaryProject ||
+        before.analyticsMode !== updated.analyticsMode;
+      const changedLocks = Object.keys({ ...next.locks, ...previous?.locks }).filter(
+        (skill) => next.locks[skill]?.digest !== previous?.locks[skill]?.digest,
+      );
+      if (previous && previous.manifest === next.manifest && !profileChanged && !sourcesChanged &&
+          !changedLocks.length && before.testUrl === updated.testUrl) return view(record.inputs.id);
+      const affected = workflowIds(record).filter((id) =>
+        id === 'deploy' ? before.testUrl !== updated.testUrl :
+          !previous || next.manifest !== previous.manifest || profileChanged ||
+          (sourcesChanged && ['tracking', 'e2e', 'analytics'].includes(id)) ||
+          changedLocks.some((skill) => record.runs[id]?.dependencies?.skills.some(({ id }) => id === skill)),
+      );
+      const coordination = record.coordination;
+      const plan = coordination && validatePlan({
+        nodes: coordination.plan.nodes.map((node) =>
+          node.id === 'analytics'
+            ? { ...node, role: updated.analyticsMode === 'parity' ? 'analytics-parity' : 'analytics',
+              ...(before.analyticsMode === updated.analyticsMode ? {} : { botId: undefined }) }
+            : node,
+        ),
+      }, updated);
+      record.standards = next;
+      record.inputs = updated;
+      if (coordination && plan) coordination.plan = plan;
+      await validateStageSkills(root, plan, next);
+      if (affected.length) invalidate(record, affected);
+      if (coordination && plan) {
+        const { file, draft } = await getDraft(coordination.project, record.inputs.id);
+        draft.inputs = { ...record.inputs };
+        draft.plan = plan;
+        await writeJson(file, draft);
+      }
+      record.revision++;
+      await writeFile(
+        await inside(workspace.root, requirementDir(updated.scope, updated.id, updated.profile) + '/00-task.md'),
+        taskCard(record.inputs, record.createdAt), { mode: 0o600 },
+      );
+      await persist(workspace.root, record);
+      if (coordination) await advance(workspace, record);
       return view(record.inputs.id);
     }),
   );

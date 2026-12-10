@@ -15,6 +15,7 @@ import {
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 import { promisify } from 'node:util';
+import { StageEvidenceError, verifyStageEvidence } from './stage-evidence';
 
 import {
   configPath,
@@ -70,15 +71,15 @@ export async function inside(root: string, name: string): Promise<string> {
   return checked;
 }
 
-export async function textFile(path: string): Promise<string> {
+export async function textFile(path: string, byteLimit = maxDocumentBytes): Promise<string> {
   const stat = await lstat(path);
-  if (!stat.isFile() || stat.size > maxDocumentBytes) throw new Error('文件不是可读的小型文档');
+  if (!stat.isFile() || stat.size > byteLimit) throw new Error('文件不是可读的小型文档');
   return readFile(path, 'utf8');
 }
 
-export async function readJson<T>(path: string): Promise<T | undefined> {
+export async function readJson<T>(path: string, byteLimit = maxDocumentBytes): Promise<T | undefined> {
   try {
-    return JSON.parse(await textFile(path)) as T;
+    return JSON.parse(await textFile(path, byteLimit)) as T;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
@@ -277,7 +278,7 @@ export async function persist(root: string, record: Workflow) {
   await writeJson(await inside(root, dir + '/workflow.json'), record);
 }
 
-export async function createWorkflow(root: string, inputs: Inputs): Promise<Workflow> {
+export async function createWorkflow(root: string, inputs: Inputs, standards?: Workflow['standards']): Promise<Workflow> {
   const existing = await loadWorkflow(root, undefined, inputs.id, inputs.profile);
   if (existing) return existing;
 
@@ -288,6 +289,7 @@ export async function createWorkflow(root: string, inputs: Inputs): Promise<Work
     revision: 1,
     prdDigest: await prdDigest(root, inputs),
     runs: {},
+    ...(standards ? { standards } : {}),
   };
   const folder = await inside(root, requirementDir(inputs.scope, inputs.id, inputs.profile));
   await mkdir(dirname(folder), { recursive: true });
@@ -327,9 +329,13 @@ export async function verifiedOutcome(
     outcome.summary.length > 1600 ||
     typeof outcome.report !== 'string' ||
     !Array.isArray(outcome.checks) ||
-    outcome.checks.length > 100
+    outcome.checks.length > (run.dependencies?.evidence === 'visual' ? 240 : 100)
   ) {
     throw new Error('本次产物的编号、阶段或格式不正确');
+  }
+  if (outcome.capabilityBlocked !== undefined &&
+      (outcome.status !== 'blocked' || typeof outcome.capabilityBlocked !== 'boolean')) {
+    throw new Error('能力失效必须使用 blocked 回执');
   }
   if (outcome.status !== 'passed') {
     if (outcome.report) await textFile(await inside(root, dir + '/' + outcome.report));
@@ -343,7 +349,11 @@ export async function verifiedOutcome(
     ) {
       throw new Error('自动修复需指明已审批范围内的责任节点和失败证据');
     }
-    outcome.checks = [];
+    if (!run.dependencies) {
+      outcome.checks = [];
+    } else {
+      outcome.checks = await retainedDiagnostics(root, dir, outcome, inputs);
+    }
     return { outcome, fingerprint: digest(JSON.stringify(outcome)) };
   }
   if (!outcome.report || outcome.report === 'result.json' || !outcome.report.endsWith('.md')) {
@@ -351,6 +361,26 @@ export async function verifiedOutcome(
   }
   const report = await textFile(await inside(root, dir + '/' + outcome.report));
   if (!report.trim()) throw new Error('产物报告为空');
+
+  if (workflow && run.dependencies) {
+    try {
+      if (run.dependencies.protocol !== 1 || run.dependencies.workspace !== root ||
+          (['visual', 'capture', 'analytics'].includes(run.dependencies.evidence) &&
+            run.dependencies.deployment !== inputs.testVersion) ||
+          JSON.stringify(run.dependencies.targets) !== JSON.stringify(targets(inputs.scope, inputs.profile))) {
+        throw new StageEvidenceError('回执与锁定的工作区、目标端或部署 SHA 不一致');
+      }
+      await verifyStageEvidence(root, workflow, run, outcome);
+    } catch (error) {
+      const status = error instanceof StageEvidenceError ? error.status : 'blocked';
+      const summary = '结构化证据：' + (error instanceof Error ? error.message : String(error)).slice(0, 400);
+      const receipt = {
+        ...outcome, status, summary, checks: await retainedDiagnostics(root, dir, outcome, inputs),
+        repair: undefined,
+      };
+      return { outcome: receipt, fingerprint: digest(JSON.stringify([receipt, report])) };
+    }
+  }
 
   const files = new Map<string, string>();
   const pngSizes = new Map<string, string>();
@@ -374,14 +404,16 @@ export async function verifiedOutcome(
     if (
       check.status === 'failed' ||
       (check.status === 'review' &&
-        !(run.stage === 'visual' && check.kind === 'visual' && !workflow?.coordination))
+        !(run.stage === 'visual' && check.kind === 'visual' && (!workflow?.coordination || run.dependencies?.evidence === 'visual')))
     ) {
       throw new Error('仍有未通过的验收项');
     }
     if (check.environment === 'test' && check.version !== inputs.testVersion) {
       throw new Error('测试证据与登记的部署版本不一致');
     }
-    const screenshots = check.kind === 'visual' ? new Set(check.files) : null;
+    const screenshots = check.kind === 'visual'
+      ? new Set(check.files.filter((file) => run.dependencies?.evidence !== 'visual' || file !== 'visual.json'))
+      : null;
     if (
       screenshots &&
       (screenshots.size < 3 ||
@@ -392,14 +424,15 @@ export async function verifiedOutcome(
     for (const file of check.files) {
       if (typeof file !== 'string' || !file || file === 'result.json')
         throw new Error('证据路径无效');
-      if (files.has(file) && (!screenshots || pngSizes.has(file))) continue;
+      const screenshot = screenshots?.has(file);
+      if (files.has(file) && (!screenshot || pngSizes.has(file))) continue;
       const full = await inside(root, dir + '/' + file);
       const info = await lstat(full);
       if (!info.isFile() || !info.size) throw new Error('验收证据文件不存在或为空');
       files.set(file, info.size + ':' + info.mtimeMs);
-      if (screenshots) pngSizes.set(file, await pngSize(full));
+      if (screenshot) pngSizes.set(file, await pngSize(full));
     }
-    if (screenshots && new Set([...screenshots].map((file) => pngSizes.get(file))).size !== 1) {
+    if (screenshots && !run.dependencies && new Set([...screenshots].map((file) => pngSizes.get(file))).size !== 1) {
       throw new Error('同一 Frame 的设计、实测和差异 PNG 尺寸必须一致');
     }
   }
@@ -410,14 +443,14 @@ export async function verifiedOutcome(
     required.push(['static', 'local']);
     if (inputs.api === 'yes') required.push(['mock', 'mock']);
   }
-  if (run.stage === 'visual') required.push(['visual', workflow?.coordination ? 'test' : 'local']);
+  if (run.stage === 'visual')
+    required.push(['visual', workflow?.coordination || run.dependencies ? 'test' : 'local']);
+  if (run.stage === 'tracking' && run.dependencies) required.push(['tracking-baseline', 'local']);
   if (workflow?.coordination) {
     if (['ui-build', 'scripts', 'integrate'].includes(run.stage))
       required.push(['static', 'local']);
     if (run.stage === 'deploy') required.push(['deployment', 'test']);
     if (run.stage === 'regression') required.push(['regression', 'test']);
-    if (run.stage === 'analytics' && inputs.analyticsMode === 'parity')
-      required.push(['analytics-secondary-ingestion', 'test'], ['analytics-parity', 'test']);
     const node = workflow.coordination.plan.nodes.find(({ id }) => id === run.stage)!;
     if (outcome.report !== node.output) throw new Error('报告文件与本节点声明不一致');
     if (run.stage.startsWith('custom-') && node.phase === 'verify') {
@@ -428,8 +461,11 @@ export async function verifiedOutcome(
     required.push(['e2e', 'test']);
     if (inputs.api === 'yes') required.push(['e2e', 'mock'], ['api-integration', 'test']);
   }
-  if (run.stage === 'analytics')
+  if (run.stage === 'analytics') {
     required.push(['analytics-browser', 'test'], ['analytics-ingestion', 'test']);
+    if ((workflow?.coordination || run.dependencies) && inputs.analyticsMode === 'parity')
+      required.push(['analytics-secondary-ingestion', 'test'], ['analytics-parity', 'test']);
+  }
 
   for (const target of targets(inputs.scope, inputs.profile)) {
     if (run.stage === 'analytics') {
@@ -474,8 +510,32 @@ export async function verifiedOutcome(
   return { outcome, fingerprint: digest(JSON.stringify([outcome, report, [...files]])) };
 }
 
+/** Keep available diagnostics on unsuccessful structured receipts for review. */
+async function retainedDiagnostics(root: string, directory: string, outcome: Outcome, inputs: Inputs) {
+  const checks: Outcome['checks'] = [];
+  for (const check of outcome.checks) {
+    if (!check || typeof check.kind !== 'string' || typeof check.details !== 'string' ||
+        typeof check.version !== 'string' || !['design', 'local', 'mock', 'test'].includes(check.environment) ||
+        !['passed', 'review', 'failed'].includes(check.status) ||
+        !targets(inputs.scope, inputs.profile).includes(check.target) ||
+        !Array.isArray(check.files) || check.files.length > 12) continue;
+    const files: string[] = [];
+    for (const file of check.files) {
+      if (typeof file !== 'string' || !file || file === 'result.json') continue;
+      try {
+        const candidate = await lstat(await inside(root, directory + '/' + file));
+        if (candidate.isFile() && candidate.size) files.push(file);
+      } catch {
+        // Diagnostics may be absent on a blocked result.
+      }
+    }
+    if (files.length) checks.push({ ...check, files });
+  }
+  return checks;
+}
+
 /** Read the PNG dimensions without loading a potentially large screenshot. */
-async function pngSize(path: string): Promise<string> {
+export async function pngSize(path: string): Promise<string> {
   const file = await open(path, 'r');
   const header = Buffer.alloc(24);
   try {

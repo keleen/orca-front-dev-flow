@@ -23,6 +23,7 @@ export type Node = {
   pass: string;
   writes: string[];
   approval: boolean;
+  skills?: string[];
 };
 
 export type Plan = { nodes: Node[] };
@@ -153,6 +154,13 @@ export function validatePlan(
       new Set(node.needs).size !== node.needs.length ||
       !Array.isArray(node.input) ||
       node.input.length > 40 ||
+      (node.skills !== undefined && (
+        !node.id.startsWith('custom-') ||
+        !Array.isArray(node.skills) ||
+        node.skills.length > 12 ||
+        !node.skills.every((id) => typeof id === 'string' && ids.test(id)) ||
+        new Set(node.skills).size !== node.skills.length
+      )) ||
       !Array.isArray(node.writes) ||
       node.writes.length > 80 ||
       !node.input.every((id) => typeof id === 'string' && ids.test(id)) ||

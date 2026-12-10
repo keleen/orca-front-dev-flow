@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "frontend-workflow",
   "name": "前端交付工作流",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "description": "从需求资料建立工作流，协调全局 Bot、测试部署与交付审核。",
   "engines": { "orca": ">=1.4.300" },
@@ -10,6 +10,7 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
+    "skills": [],
     "events": [{ "on": "workspace.changed" }],
     "panels": [
       {

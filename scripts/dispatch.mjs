@@ -3,6 +3,7 @@ import { access, lstat, readFile, rename, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { hash, managedSkill, privateDirectory, readManifest } from './skill-packages.mjs';
 
 const exec = promisify(execFile);
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -72,12 +73,26 @@ async function dispatch(cli, run) {
   );
   if (!claimed) return null;
   const brief = join(destination, 'brief.md');
-  if (!(await lstat(brief)).isFile()) throw new Error('派单简报无效');
-
   let existing;
   let sending = false;
   let receipt;
   try {
+    if (!(await lstat(brief)).isFile()) throw new Error('派单简报无效');
+    if (run.skillManifest) {
+      const state = await privateDirectory();
+      const manifest = await readManifest(state, run.skillManifest);
+      if (!Array.isArray(run.skills) || run.skills.length > 25 || hash(await readFile(brief)) !== run.briefDigest)
+        throw new Error('派单简报与锁定摘要不一致');
+      for (const skill of run.skills) {
+        const source = manifest.catalog[skill.id];
+        const lock = source?.distribution === 'team'
+          ? { ...skill, externalReferences: (source.requires ?? []).map((id) => '../' + id + '/SKILL.md') }
+          : manifest.lock[skill.id];
+        const verified = await managedSkill(state, manifest, skill.id, lock);
+        if (verified.entry !== skill.entry || verified.digest !== skill.digest || verified.version !== skill.version)
+          throw new Error('派单 Skill 与锁定版本不一致 ' + skill.id);
+      }
+    }
     existing = uuid.test(run.chatId ?? '')
       ? { id: run.chatId }
       : workflowChat(await listChats(cli, run.botId), run.subject);

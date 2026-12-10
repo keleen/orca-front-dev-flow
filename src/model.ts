@@ -1,4 +1,5 @@
 import type { Profile } from './config';
+import type { Dependencies, Standards } from './readiness';
 import { configuredStage, overlaps, type Coordination } from './plan';
 
 /** Stable Orca Bot roles and the workflow stages they own. */
@@ -235,6 +236,7 @@ export type CheckKind =
   | 'static'
   | 'mock'
   | 'design-baseline'
+  | 'tracking-baseline'
   | 'visual'
   | 'e2e'
   | 'api-integration'
@@ -264,6 +266,7 @@ export type Outcome = {
   report: string;
   checks: Check[];
   repair?: { stage: 'implement' | 'ui-build' | 'scripts'; evidence: string };
+  capabilityBlocked?: boolean;
 };
 
 export type Delivery = {
@@ -285,6 +288,7 @@ export type Run = {
   confirmation?: Confirmation;
   fingerprint?: string;
   deployCommit?: string;
+  dependencies?: Dependencies;
 };
 
 export type Workflow = {
@@ -299,6 +303,8 @@ export type Workflow = {
   signoff?: Confirmation;
   stale?: StageId[];
   coordination?: Coordination;
+  standards?: Standards;
+  capabilityRecheck?: StageId[];
 };
 
 export type StageState =
@@ -391,12 +397,14 @@ function stageStatus(workflow: Workflow, id: StageId, memo: Map<StageId, StageVi
   if (run?.outcome) {
     const { status, summary } = run.outcome;
     if (status !== 'passed') return { id, run, state: status, reason: summary };
-    if (stage.review && !run.confirmation) return { id, run, state: 'review', reason: summary };
+    if ((stage.review || run.outcome.checks.some(({ status }) => status === 'review')) && !run.confirmation)
+      return { id, run, state: 'review', reason: summary };
     return { id, run, state: 'done', reason: summary };
   }
 
   if (!coordination) {
-    const waiting = stage.needs.filter((dependency) => {
+    const dependencies = workflow.standards && id === 'analytics' ? [...stage.needs, 'e2e' as const] : stage.needs;
+    const waiting = dependencies.filter((dependency) => {
       const { state } = stageView(workflow, dependency, memo);
       return state !== 'done' && state !== 'skipped';
     });
@@ -418,7 +426,7 @@ function stageStatus(workflow: Workflow, id: StageId, memo: Map<StageId, StageVi
     (id === 'implement' && !workflow.review && '等待 Spec 与用例联合评审') ||
     ((id === 'e2e' ||
       id === 'analytics' ||
-      (coordination && ['visual', 'regression'].includes(id))) &&
+      ((coordination || workflow.standards) && ['visual', 'regression'].includes(id))) &&
       (!inputs.testUrl || !inputs.testVersion) &&
       '请补充测试环境及部署版本') ||
     (id === 'analytics' &&

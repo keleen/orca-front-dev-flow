@@ -175,6 +175,8 @@ async function setup(withCi = true) {
         default(api) {
           registerWorkflow(api, async () => roster, {
             directory: async () => privateDir,
+            // These existing receipts exercise compatibility with pre-standards records.
+            createStandards: async () => undefined,
             findManaged: async (_project, draft) =>
               draft.branch === branch ? { id: workspaceId, path: root } : undefined,
             createManaged: async (args) => {

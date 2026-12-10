@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "skills": {
+    "requirement-spec": {
+      "version": "0.4.0",
+      "path": "skills/requirement-spec",
+      "digest": "6f6a54ccc03ea6798a6347db50ea967d3b45c5fa02e9027896bdfd9a33cf61fc"
+    },
+    "frontend-design-workflow": {
+      "version": "0.4.0",
+      "path": "skills/frontend-design-workflow",
+      "digest": "1b778b11da160abb2964653f4d3fec2c9447587b0339fb954864f263758cdf22"
+    },
+    "frontend-implementation": {
+      "version": "0.4.0",
+      "path": "skills/frontend-implementation",
+      "digest": "d6bf6f0d29f77ecf555cf4660002d7a950003c425fe7bf53f1dd536e090533d6"
+    },
+    "api-contract-review": {
+      "version": "0.4.0",
+      "path": "skills/api-contract-review",
+      "digest": "bd199f371786a30a0cf733e2229db5e404e948b6a4928a2ba80aed44a1093ac7"
+    },
+    "frontend-qa": {
+      "version": "0.4.0",
+      "path": "skills/frontend-qa",
+      "digest": "9ecb34412e9241212fa564d1a609dffc6ee36b8e4d535672fb5c1d3879b7e6c8"
+    },
+    "tracking-acceptance": {
+      "version": "0.4.0",
+      "path": "skills/tracking-acceptance",
+      "digest": "e2cb593a1021dd963622284d16855c060f97a171822e1868c69eb17d6e144d30"
+    },
+    "requirement-intake": {
+      "version": "0.4.0",
+      "path": "skills/requirement-intake",
+      "digest": "74eb26691a131e40e344a1e12f5f8e335a0820c609f89603b1ba3889ac324dee"
+    },
+    "figma-implement-design": {
+      "version": "49f948faa9258a0c61caceaf225e179651397431",
+      "repository": "openai/skills",
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "path": "skills/.curated/figma-implement-design",
+      "digest": "4f230d9c093f9cd0760ab24b893fc923e006da11a9e8bfea82cf8ff323eb1a97",
+      "externalReferences": [
+        "../figma-use/SKILL.md",
+        "../figma-generate-design/SKILL.md",
+        "../figma-code-connect-components/SKILL.md",
+        "../figma-create-design-system-rules/SKILL.md"
+      ]
+    },
+    "token-map": {
+      "version": "ea012e6208d210d02d45a330610cc18be5674700",
+      "repository": "nexu-io/open-design",
+      "commit": "ea012e6208d210d02d45a330610cc18be5674700",
+      "path": "plugins/_official/atoms/token-map",
+      "digest": "bfbe3e8b59fdeae7bee6eb64132a2c6537b9c146a8e65ae2fe65e2ce8a2a39ee",
+      "licensePath": "LICENSE"
+    },
+    "critique-theater": {
+      "version": "ea012e6208d210d02d45a330610cc18be5674700",
+      "repository": "nexu-io/open-design",
+      "commit": "ea012e6208d210d02d45a330610cc18be5674700",
+      "path": "plugins/_official/atoms/critique-theater",
+      "digest": "9fecf20c7890ceef4bf334fa7d7c07056501adbac90d2a35335768556f72c11c",
+      "licensePath": "LICENSE"
+    }
+  }
+}

@@ -4,6 +4,14 @@ export type Profile = {
   archive: string;
   targets: { id: string; label: string; paths: string[] }[];
   verification: string;
+  dependencies?: {
+    designSource?: 'project' | 'figma' | 'export';
+    browser?: 'repository' | 'playwright';
+    storybook?: boolean;
+    capture?: 'repository' | 'cdp';
+    prdMcp?: string;
+    figmaMcp?: string;
+  };
 };
 
 export const configPath = '.orca/frontend-workflow.json';
@@ -42,6 +50,20 @@ export function parseProfile(raw: unknown): Profile {
   )
     throw new Error('工作流配置无效：检查 mode、archive、targets 和 verification');
   const ids = new Set<string>();
+  const dependencies = profile.dependencies;
+  if (dependencies !== undefined && (
+    !dependencies ||
+    typeof dependencies !== 'object' ||
+    Array.isArray(dependencies) ||
+    Object.keys(dependencies).some((key) => !['designSource', 'browser', 'storybook', 'capture', 'prdMcp', 'figmaMcp'].includes(key)) ||
+    (dependencies.designSource !== undefined && !['project', 'figma', 'export'].includes(dependencies.designSource)) ||
+    (dependencies.browser !== undefined && !['repository', 'playwright'].includes(dependencies.browser)) ||
+    (dependencies.capture !== undefined && !['repository', 'cdp'].includes(dependencies.capture)) ||
+    (dependencies.storybook !== undefined && typeof dependencies.storybook !== 'boolean') ||
+    [dependencies.prdMcp, dependencies.figmaMcp].some(
+      (value) => value !== undefined && (typeof value !== 'string' || !/^[\w.-]{1,100}$/.test(value)),
+    )
+  )) throw new Error('工作流依赖配置无效');
   for (const target of profile.targets) {
     if (
       !target ||
@@ -71,6 +93,7 @@ export function parseProfile(raw: unknown): Profile {
     archive: profile.archive,
     targets: profile.targets.map(({ id, label, paths }) => ({ id, label, paths: [...paths] })),
     verification: profile.verification,
+    ...(dependencies ? { dependencies } : {}),
   };
 }
 

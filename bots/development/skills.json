@@ -1,0 +1,45 @@
+{
+  "role": "development",
+  "stages": {
+    "contract": [
+      {
+        "requiredSkills": [
+          "api-contract-review"
+        ],
+        "requiredTools": [
+          "git"
+        ]
+      }
+    ],
+    "implement": [
+      {
+        "requiredSkills": [
+          "frontend-implementation"
+        ],
+        "requiredTools": [
+          "repository-checks"
+        ]
+      },
+      {
+        "requiredSkills": [
+          "api-contract-review"
+        ],
+        "requiredTools": [],
+        "when": {
+          "api": "yes"
+        }
+      }
+    ],
+    "integrate": [
+      {
+        "requiredSkills": [
+          "frontend-implementation"
+        ],
+        "requiredTools": [
+          "git",
+          "repository-checks"
+        ]
+      }
+    ]
+  }
+}

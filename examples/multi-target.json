@@ -2,8 +2,29 @@
   "mode": "delivery",
   "archive": "docs/requirements",
   "targets": [
-    { "id": "desktop", "label": "桌面端", "paths": ["apps/desktop", "packages/ui", "e2e"] },
-    { "id": "mobile", "label": "移动端", "paths": ["apps/mobile", "packages/ui", "e2e"] }
+    {
+      "id": "desktop",
+      "label": "桌面端",
+      "paths": [
+        "apps/desktop",
+        "packages/ui",
+        "e2e"
+      ]
+    },
+    {
+      "id": "mobile",
+      "label": "移动端",
+      "paths": [
+        "apps/mobile",
+        "packages/ui",
+        "e2e"
+      ]
+    }
   ],
-  "verification": "分别在目标应用运行工作区已有检查。共享 UI 变更覆盖两个目标。"
+  "verification": "分别在目标应用运行工作区已有检查。共享 UI 变更覆盖两个目标。",
+  "dependencies": {
+    "designSource": "figma",
+    "figmaMcp": "figma",
+    "browser": "repository"
+  }
 }

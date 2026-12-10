@@ -1,0 +1,16 @@
+{
+  "role": "coordinator",
+  "stages": {
+    "intake": [
+      {
+        "requiredSkills": [
+          "requirement-intake"
+        ],
+        "requiredTools": [
+          "node",
+          "prd-read"
+        ]
+      }
+    ]
+  }
+}

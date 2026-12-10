@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "skills": {
+    "requirement-spec": {
+      "distribution": "bundled",
+      "license": "MIT",
+      "compatibility": "Orca frontend-workflow protocol 1"
+    },
+    "frontend-design-workflow": {
+      "distribution": "bundled",
+      "license": "MIT",
+      "compatibility": "Orca frontend-workflow protocol 1"
+    },
+    "frontend-implementation": {
+      "distribution": "bundled",
+      "license": "MIT",
+      "compatibility": "Orca frontend-workflow protocol 1"
+    },
+    "api-contract-review": {
+      "distribution": "bundled",
+      "license": "MIT",
+      "compatibility": "Orca frontend-workflow protocol 1"
+    },
+    "frontend-qa": {
+      "distribution": "bundled",
+      "license": "MIT",
+      "compatibility": "Orca frontend-workflow protocol 1"
+    },
+    "tracking-acceptance": {
+      "distribution": "bundled",
+      "license": "MIT",
+      "compatibility": "Orca frontend-workflow protocol 1"
+    },
+    "requirement-intake": {
+      "distribution": "bundled",
+      "license": "MIT",
+      "compatibility": "Orca frontend-workflow protocol 1"
+    },
+    "figma-implement-design": {
+      "distribution": "public",
+      "license": "Figma Developer Terms",
+      "compatibility": "随锁定 Git 版本分发，需审核"
+    },
+    "token-map": {
+      "distribution": "public",
+      "license": "Apache-2.0",
+      "compatibility": "随锁定 Git 版本分发，需审核"
+    },
+    "critique-theater": {
+      "distribution": "public",
+      "license": "Apache-2.0",
+      "compatibility": "随锁定 Git 版本分发，需审核"
+    },
+    "sensor-cli": {
+      "distribution": "team",
+      "license": "由包维护者授权",
+      "compatibility": "由本机批准的包版本登记",
+      "entries": [
+        "scripts/sensor_cli.py"
+      ]
+    },
+    "snowplow-db": {
+      "distribution": "team",
+      "license": "由包维护者授权",
+      "compatibility": "由本机批准的包版本登记",
+      "entries": [
+        "scripts/snowplow_db.py"
+      ]
+    },
+    "validating-analytics-end-to-end-parity": {
+      "distribution": "team",
+      "license": "由包维护者授权",
+      "compatibility": "由本机批准的包版本登记",
+      "entries": [
+        "scripts/cdp_capture.py",
+        "scripts/reconcile_counts.py"
+      ],
+      "requires": [
+        "sensor-cli",
+        "snowplow-db"
+      ]
+    },
+    "playwright": {
+      "distribution": "team",
+      "license": "由包维护者授权",
+      "compatibility": "由本机批准的包版本登记",
+      "entries": [
+        "scripts/playwright_cli.sh"
+      ]
+    },
+    "storybook-figma-validation": {
+      "distribution": "team",
+      "license": "由包维护者授权",
+      "compatibility": "由本机批准的包版本登记"
+    },
+    "analytics-cdp-dual-capture": {
+      "distribution": "team",
+      "license": "由包维护者授权",
+      "compatibility": "由本机批准的 macOS 浏览器采集版本登记",
+      "entries": [
+        "scripts/start_capture.py",
+        "scripts/stop_capture.py",
+        "scripts/analyze_step.py"
+      ]
+    }
+  }
+}

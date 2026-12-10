@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { installPackage, pluginManifest, resolveDependencies } from './skill-packages.mjs';
 
 const exec = promisify(execFile);
 const plugin = fileURLToPath(new URL('..', import.meta.url));
@@ -30,7 +31,10 @@ async function main() {
     if ((await realpath(parent)) !== parent) throw new Error('采集目录不能是符号链接');
     const directory = resolve(parent, id);
     await mkdir(directory, { mode: 0o700 });
-    return { submission: id, directory, projects: resolve(root, 'projects.json') };
+    const manifest = await pluginManifest();
+    const { ids, tools } = resolveDependencies(manifest, 'coordinator', 'intake', {});
+    const skills = await Promise.all(ids.map((skill) => installPackage(root, manifest, skill, manifest.lock[skill])));
+    return { submission: id, directory, projects: resolve(root, 'projects.json'), skills, tools };
   }
   if (
     verb !== 'submit' ||

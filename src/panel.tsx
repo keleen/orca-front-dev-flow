@@ -40,6 +40,7 @@ import {
   type Workflow,
 } from './model';
 import type { View } from './protocol';
+import type { DependencyView } from './readiness';
 import { CoordinatedGraph, StageBadge, WorkflowGraph } from './workflow-graph';
 import type { Draft } from './coordinator-intake';
 import { scopes } from './config';
@@ -63,6 +64,7 @@ const planDraft = atom<Plan | null>(null);
 const planNode = atom<StageId | null>(null);
 const addPhase = atom<Phase>('verify');
 const notice = atom('');
+const upgrade = atom(false);
 let refreshVersion = 0;
 
 const applicability = [
@@ -118,9 +120,10 @@ export function setup(ctx: PanelContext): () => void {
       !read(busy) &&
       read(mode) === 'dashboard' &&
       (current?.workflow?.coordination ||
-        current?.stages.some(({ state }) => activeStates.includes(state)))
+        current?.stages.some(({ state }) => activeStates.includes(state)) ||
+        Object.values(current?.dependencies ?? {}).some((entry) => entry?.state === 'probing'))
     ) {
-      void refresh(current.workflow?.inputs.id).catch(report);
+      void refresh(current?.workflow?.inputs.id).catch(report);
     }
   }, 4000);
   return () => clearInterval(timer);
@@ -430,10 +433,12 @@ function CardBody({ children }: { children: Parameters<typeof Stack>[0]['childre
 function StageDetails({
   entry,
   assigned,
+  readiness,
   workflow,
 }: {
   entry: StageView;
   assigned: boolean;
+  readiness?: DependencyView;
   workflow: Workflow;
 }) {
   const step = workflowStage(workflow, entry.id);
@@ -458,6 +463,35 @@ function StageDetails({
       <Text size="sm" muted>
         {entry.reason}
       </Text>
+      {readiness && (
+        <Collapsible title="Skill 与工具就绪检查">
+          <Stack gap="xs">
+            {readiness.skills.map(({ id, version }) => (
+              <Text key={id} size="xs">{id} · {version ?? '待安装'}</Text>
+            ))}
+            {!!readiness.tools.length && <Text size="xs">工具 · {readiness.tools.join('、')}</Text>}
+            <Text size="sm" muted>{readiness.reason ?? '本阶段依赖已就绪'}</Text>
+            {readiness.state === 'needs-probe' && (
+              <Button size="sm" disabled={read(busy)} onPress={() => action(async () => {
+                set(state, await plugin.request('workflow.skills.prepare', { ...target(), stage: entry.id }));
+              })}>
+                验证 Bot 能力
+              </Button>
+            )}
+          </Stack>
+        </Collapsible>
+      )}
+      {activeRun?.dependencies && (
+        <Collapsible title="本次派单版本">
+          <Stack gap="xs">
+            <Text size="xs">Bot · {activeRun.botId}</Text>
+            {activeRun.dependencies.skills.map(({ id, version, digest }) => (
+              <Text key={id} size="xs">{id} · {version} · {digest.slice(0, 12)}</Text>
+            ))}
+            {activeRun.dependencies.deployment && <Text size="xs">SHA · {activeRun.dependencies.deployment}</Text>}
+          </Stack>
+        </Collapsible>
+      )}
       {!!step.needs.length && (
         <Text muted size="xs">
           前置 · {step.needs.map((id) => workflowStage(workflow, id).label).join('、')}
@@ -470,7 +504,7 @@ function StageDetails({
             <Button
               size="sm"
               icon="play"
-              disabled={!assigned || read(busy)}
+              disabled={!assigned || read(busy) || Boolean(readiness && readiness.state !== 'ready')}
               onPress={() => run(entry.id)}
             >
               {entry.state === 'ready' ? '派发阶段' : '重试阶段'}
@@ -569,7 +603,10 @@ function Dashboard({ snapshot }: { snapshot: View }) {
   const completed = live.filter(({ state }) => state === 'done').length;
   const ready = live.filter(
     ({ state, id }) =>
-      state === 'ready' && Boolean(snapshot.bindings[workflowStage(workflow, id).role]),
+      state === 'ready' &&
+      (snapshot.dependencies?.[id]
+        ? snapshot.dependencies[id]?.state === 'ready'
+        : Boolean(snapshot.bindings[workflowStage(workflow, id).role])),
   ).length;
   const working = read(busy);
   const approval = read(decision);
@@ -681,11 +718,27 @@ function Dashboard({ snapshot }: { snapshot: View }) {
               编辑资料
             </Button>
           )}
+          <Button size="sm" variant="ghost" disabled={working || live.some(({ state }) => activeStates.includes(state))}
+            onPress={() => set(upgrade, !read(upgrade))}>
+            应用当前 Skill 与项目配置
+          </Button>
           <Button variant="ghost" icon="file-text" onPress={() => openFile('00-task.md')}>
             任务卡
           </Button>
         </Row>
       </CardBody>
+      {read(upgrade) && (
+        <CardBody>
+          <Text size="sm">受版本或配置变更影响的阶段将重新验收，原运行记录可供查阅。</Text>
+          <Row gap="sm">
+            <Button size="sm" disabled={working} onPress={() => action(async () => {
+              set(state, await plugin.request('workflow.skills.upgrade', target()));
+              set(upgrade, false);
+            })}>应用版本</Button>
+            <Button size="sm" variant="ghost" onPress={() => set(upgrade, false)}>取消</Button>
+          </Row>
+        </CardBody>
+      )}
       {plan ? (
         <CoordinatedGraph plan={plan} {...graph} />
       ) : clarifyOnly ? (
@@ -699,6 +752,7 @@ function Dashboard({ snapshot }: { snapshot: View }) {
         <StageDetails
           entry={selectedStage}
           workflow={workflow}
+          readiness={snapshot.dependencies?.[selectedStage.id]}
           assigned={Boolean(
             plan || snapshot.bindings[workflowStage(workflow, selectedStage.id).role],
           )}
@@ -872,7 +926,7 @@ function CoordinationEditor() {
                 {
                   value: 'default',
                   label:
-                    '默认 · ' + (node.id === 'analytics' ? '双路埋点对账 Bot' : roles[node.role]),
+                    '默认 · ' + roles[node.role],
                 },
                 ...read(roster)
                   .filter(({ paused }) => !paused)
@@ -913,6 +967,15 @@ function CoordinationEditor() {
               rows={3}
               defaultValue={node.writes.join('\n')}
               onChange={(value) => modify({ writes: split(value) })}
+            />
+          )}
+          {node.id.startsWith('custom-') && (
+            <Textarea
+              key={'skills-' + node.id}
+              label="已登记 Skill ID（每行一项）"
+              rows={2}
+              defaultValue={node.skills?.join('\n') ?? ''}
+              onChange={(value) => modify({ skills: split(value) })}
             />
           )}
           <Input
